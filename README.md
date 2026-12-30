@@ -19,7 +19,7 @@ else to install.
 
 ## Get it
 
-1. Download `macos-style-1.0.1.zip` from the [latest release](https://github.com/oscard-06/fenn-macos_style/releases/latest).
+1. Download `macos-style-1.0.2.zip` from the [latest release](https://github.com/oscard-06/fenn-macos_style/releases/latest).
 2. Drop the zip on Fenn's notch.
 3. Minimise something.
 

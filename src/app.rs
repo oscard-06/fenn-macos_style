@@ -105,6 +105,7 @@ impl App {
             }
             for line in fenn.try_iter() {
                 if !line.is_some_and(|line| self.message(&line)) {
+                    self.close_page();
                     return Ok(());
                 }
             }
@@ -171,7 +172,7 @@ impl App {
                 self.page.opened();
                 self.draw_page();
             }
-            Some("page_close") => self.page.closed(),
+            Some("page_close") => self.close_page(),
             Some("event") => {
                 let (id, kind) = (message["id"].as_str(), message["kind"].as_str());
                 let (id, kind) = (id.unwrap_or_default(), kind.unwrap_or_default());
@@ -183,6 +184,11 @@ impl App {
             _ => {}
         }
         true
+    }
+
+    fn close_page(&mut self) {
+        let change = self.page.closed();
+        self.apply(change, self.settings.on);
     }
 
     /// Puts changed settings to use. `on` is whether windows were animated before.

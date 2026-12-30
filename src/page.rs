@@ -68,10 +68,11 @@ impl Page {
         self.play();
     }
 
-    pub fn closed(&mut self) {
+    /// A slider can still be held then, and Fenn may never say that it was let go.
+    pub fn closed(&mut self) -> Change {
         self.open = false;
         self.playing = None;
-        self.held = None;
+        if self.held.take().is_some() { Change::Settled } else { Change::None }
     }
 
     /// Notes how wide Fenn has made it.
@@ -490,6 +491,17 @@ mod tests {
         assert_eq!((settings.look.curve, sent(&page.view(&settings), "knob:curve")), (2.0, Some(1.0)));
         assert_eq!(page.event("knob:curve", "commit", &json!(2.0), &mut settings), Change::Settled);
         assert_eq!(sent(&page.view(&settings), "knob:curve"), Some(2.0));
+    }
+
+    #[test]
+    fn a_slider_still_held_when_the_page_closes_counts() {
+        let (mut page, mut settings) = start();
+        assert!(page.closed() == Change::None, "nothing was changed");
+        assert!(page.event("knob:size", "change", &json!(1.4), &mut settings) == Change::Trying);
+        assert!(page.closed() == Change::Settled && settings.look.size == 1.4);
+        page.event("knob:size", "change", &json!(1.6), &mut settings);
+        page.event("knob:size", "commit", &json!(1.6), &mut settings);
+        assert!(page.closed() == Change::None, "it has been saved already");
     }
 
     #[test]

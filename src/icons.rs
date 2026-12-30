@@ -27,6 +27,8 @@ use crate::window;
 
 /// The sizes Fenn draws icons at (their longest side), in points.
 pub const SIZES: [f32; 5] = [20.0, 21.0, 22.0, 23.0, 24.0];
+/// Fenn shrinks an icon a little while it is pressed, and for a moment after.
+const PRESSED: [f32; 2] = [18.0, 19.0];
 /// Pixels asked of Windows for an icon that is to be recognised, and for one to be shown
 /// larger than the bar has it.
 const PLAIN: i32 = 64;
@@ -54,26 +56,17 @@ impl Finder {
     pub fn find(&mut self, h: HWND, program: &Path, bar: RECT, scale: f32) -> Vec<POINT> {
         let pictures = self.load(h, program);
         let Some(shot) = pixels::screenshot(bar) else { return Vec::new() };
-        let plane = Plane::new(&shot);
-        // Likeliest picture first: the first one on the bar is the one Fenn drew.
-        let found = pictures.iter().find_map(|picture| {
-            SIZES
-                .iter()
-                .map(|points| plane.find(&picture.resized((points * scale).round() as usize)))
-                .filter(|copies| !copies.is_empty())
-                .max_by(|a, b| a[0].0.total_cmp(&b[0].0))
-        });
-        let mut places: Vec<POINT> = found
+        let mut places: Vec<POINT> = copies(&Plane::new(&shot), pictures, scale)
             .into_iter()
-            .flatten()
             .map(|(_, x, y)| POINT { x: bar.left + x as i32, y: bar.top + y as i32 })
             .collect();
         places.sort_by_key(|p| p.x);
         places
     }
 
-    /// The pictures Fenn may be drawing for a window: the icon chosen in Fenn's settings,
-    /// then the app's own. Worth calling ahead, as the first time takes tens of milliseconds.
+    /// The pictures Fenn may be drawing for a window: the icon chosen in Fenn's settings, or else
+    /// the app's own. Never both, as its own could be taken for another icon on the bar.
+    /// Worth calling ahead, as the first time takes tens of milliseconds.
     pub fn load(&mut self, h: HWND, program: &Path) -> &[Icon] {
         if self.known.insert(program.to_owned()) {
             // It may have been installed just now. Its ID is then known the next time.
@@ -86,12 +79,27 @@ impl Finder {
         let config = config();
         let chosen = chosen_icon(&config, &keys);
         self.loaded.entry(format!("{keys:?}{chosen:?}")).or_insert_with(|| {
+            if let Some(icon) = chosen.and_then(|name| fenn_icon(&name)) {
+                return vec![icon];
+            }
             let pins = pinned(&config).into_iter().filter(|(key, _)| keys.iter().any(|k| same_program(k, key)));
             let sources = id.iter().map(|id| in_apps_folder(id)).chain([path]).chain(pins.map(|(_, target)| target));
-            let own = sources.filter_map(|source| shell_icon(&source, PLAIN));
-            chosen.and_then(|name| fenn_icon(&name)).into_iter().chain(own).collect()
+            sources.filter_map(|source| shell_icon(&source, PLAIN)).collect()
         })
     }
+}
+
+/// Every copy on the bar of the likeliest picture that is there, as `Plane::find` gives them.
+fn copies(bar: &Plane, pictures: &[Icon], scale: f32) -> Vec<(f32, usize, usize)> {
+    let at_best_size = |picture: &Icon| {
+        PRESSED
+            .iter()
+            .chain(&SIZES)
+            .map(|points| bar.find(&picture.resized((points * scale).round() as usize)))
+            .filter(|copies| !copies.is_empty())
+            .max_by(|a, b| a[0].0.total_cmp(&b[0].0))
+    };
+    pictures.iter().find_map(at_best_size).unwrap_or_default()
 }
 
 /// An app that may be on the bar.
@@ -447,5 +455,22 @@ mod tests {
         let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
         assert_eq!(pinned(config), [pair("one", "C:\\a b.lnk"), pair("two", "shell:x!y")]);
         assert!(pinned("").is_empty());
+    }
+
+    #[test]
+    fn an_icon_is_found_while_it_is_pressed() {
+        // Fine rings, which do not line up with themselves at another size.
+        let ring = |i: usize| ((i % 64) as f32 - 31.5).hypot((i / 64) as f32 - 31.5) as usize / 5 % 2;
+        let picture =
+            Icon { px: (0..64 * 64).map(|i| [250.0 * ring(i) as f32, 60.0, 90.0, 1.0]).collect(), w: 64, h: 64 };
+        for size in [18, 20] {
+            let icon = picture.resized(size);
+            let mut bar = Plane { px: vec![[40.0; 3]; 400 * 50], w: 400, h: 50 };
+            for (i, p) in icon.px.iter().enumerate() {
+                bar.px[(25 - size / 2 + i / size) * 400 + 200 - size / 2 + i % size] = [p[0], p[1], p[2]];
+            }
+            let found: Vec<_> = copies(&bar, std::slice::from_ref(&picture), 1.0).iter().map(|c| (c.1, c.2)).collect();
+            assert_eq!(found, [(200, 25)], "{size} pixels large");
+        }
     }
 }
