@@ -14,14 +14,18 @@ else to install.
   <a href="https://github.com/oscard-06/fenn-macos_style/releases/latest"><b>Download</b></a> ·
   <a href="https://github.com/oscard-06/fenn-macos_style/releases/download/v1.0.0/macos-style-trailer.mp4"><b>Trailer</b></a> ·
   <a href="#make-it-yours"><b>Make it yours</b></a> ·
-  <a href="#good-to-know"><b>Good to know</b></a>
+  <a href="#good-to-know"><b>Good to know</b></a> ·
+  <a href="CHANGELOG.md"><b>What's new</b></a>
 </p>
 
 ## Get it
 
-1. Download `macos-style-1.0.2.zip` from the [latest release](https://github.com/oscard-06/fenn-macos_style/releases/latest).
-2. Drop the zip on Fenn's notch.
-3. Minimise something.
+Open [macOS Style on Fenn's website](https://fenn.click/plugins/macos-style), press **Install in
+Fenn**, and minimise something.
+
+Or do it by hand: download the `macos-style` zip from the
+[latest release](https://github.com/oscard-06/fenn-macos_style/releases/latest) and drop it on Fenn's
+notch. New versions can be there a little earlier, as Fenn's website reviews each one first.
 
 You need Windows 11, with Fenn's taskbar switched on at the bottom of the screen, in any of its
 five styles.
@@ -103,6 +107,8 @@ work. They stay in memory and are never saved, and it makes no network connectio
 - Finds icons by looking for the app's picture in a screenshot of the taskbar. If it is not
   there, the window goes to the pointer if that is on the bar, else to where the icon last
   was, else to the middle.
+- Reads Fenn's settings file for your pinned apps, the icons you gave them and the style of the
+  taskbar. It never writes to it.
 - Tells the windows of one app apart by the icon you click, else by the order they were opened in.
 - Draws the magnified icons on a click-through layer over the bar. Fenn's own icons are painted
   out below it, not changed. To follow badges and highlights it reads the bar's picture while
@@ -209,6 +215,7 @@ reader -->|"finds icons and badges"| dock
 reader -->|"gets sharp artwork"| icons
 reader -->|"recognises apps"| matching
 reader -->|"takes screenshots"| pixels
+reader -->|"finds the taskbar"| bar
 icons -->|"looks on the bar"| matching
 bar -->|"asks for the bar's style"| icons
 icons -->|"takes screenshots"| pixels
@@ -272,7 +279,7 @@ class surface,bar,icons,matching,pixels toneTeal
 | `src/hidden.rs` | Keeps minimised windows transparent, and the list that brings them back |
 | `src/guard.rs` | The second process, for when the first is killed |
 | `src/bar.rs` | Where Fenn's taskbar is |
-| `src/icons.rs`, `matching.rs` | Loads an app's icon, and finds it on the bar |
+| `src/icons.rs`, `matching.rs` | Loads an app's icon, and finds it on the bar. Reads Fenn's settings |
 | `src/window.rs`, `pixels.rs` | Small helpers for other programs' windows and for bitmaps |
 | `tests/macos-recording.txt` | The recording the shape is tested against |
 
