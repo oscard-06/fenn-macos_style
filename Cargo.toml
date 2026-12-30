@@ -1,5 +1,5 @@
 [package]
-name = "genie"
+name = "macos-style"
 version = "1.0.0"
 edition = "2024"
 description = "Fenn plugin: the macOS genie effect for windows, and the Dock's magnification for Fenn's taskbar"

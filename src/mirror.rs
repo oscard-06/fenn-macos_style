@@ -38,7 +38,7 @@ impl Mirror {
             let window = CreateWindowExW(
                 WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_LAYERED,
                 w!("Static"),
-                w!("Genie mirror"),
+                w!("macOS Style mirror"),
                 WS_POPUP,
                 AWAY.x,
                 AWAY.y,

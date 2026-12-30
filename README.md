@@ -1,6 +1,6 @@
-<p align="center"><img src="assets/banner.png" alt="Genie for Fenn: macOS-style windows and icons on Windows 11"></p>
+<p align="center"><img src="assets/banner.png" alt="macOS Style for Fenn: the genie effect and Dock magnification on Windows 11"></p>
 
-<p align="center"><b>Minimise a window on Windows and it just… vanishes.<br>With Genie it pours into its icon, and pours back out when you want it.</b></p>
+<p align="center"><b>Minimise a window on Windows and it just… vanishes.<br>With macOS Style it pours into its icon, and pours back out when you want it.</b></p>
 
 <p align="center"><img src="assets/genie.gif" width="820" alt="Three windows pouring into their own icons on Fenn's taskbar, and back out"></p>
 
@@ -12,14 +12,14 @@ else to install.
 
 <p align="center">
   <a href="https://github.com/oscard-06/fenn-macos_style/releases/latest"><b>Download</b></a> ·
-  <a href="https://github.com/oscard-06/fenn-macos_style/releases/download/v1.0.0/genie-trailer.mp4"><b>Trailer</b></a> ·
+  <a href="https://github.com/oscard-06/fenn-macos_style/releases/download/v1.0.0/macos-style-trailer.mp4"><b>Trailer</b></a> ·
   <a href="#make-it-yours"><b>Make it yours</b></a> ·
   <a href="#good-to-know"><b>Good to know</b></a>
 </p>
 
 ## Get it
 
-1. Download `genie-1.0.0.zip` from the [latest release](https://github.com/oscard-06/fenn-macos_style/releases/latest).
+1. Download `macos-style-1.0.0.zip` from the [latest release](https://github.com/oscard-06/fenn-macos_style/releases/latest).
 2. Drop the zip on Fenn's notch.
 3. Minimise something.
 
@@ -82,13 +82,13 @@ A preset holds the settings of both tabs, but not the switches at the top that t
 or off.
 
 <p align="center">
-  <a href="https://github.com/oscard-06/fenn-macos_style/releases/download/v1.0.0/genie-trailer.mp4"><img src="assets/trailer.png" width="640" alt="Watch the trailer (35 seconds, with sound)"></a><br>
+  <a href="https://github.com/oscard-06/fenn-macos_style/releases/download/v1.0.0/macos-style-trailer.mp4"><img src="assets/trailer.png" width="640" alt="Watch the trailer (35 seconds, with sound)"></a><br>
   <sub>35 seconds, with sound</sub>
 </p>
 
 ## Good to know
 
-**Nothing leaves your PC.** Genie looks at pictures of your windows and of the taskbar to do its
+**Nothing leaves your PC.** The plugin looks at pictures of your windows and of the taskbar to do its
 work. They stay in memory and are never saved, and it makes no network connections.
 
 <details>
@@ -120,7 +120,7 @@ work. They stay in memory and are never saved, and it makes no network connectio
   comes back at once: Windows gives no way to hide it that could be undone.
 - What pours out is the window as it was when minimised. Anything that changed since appears
   when it lands.
-- If Genie starts while an app already has several windows open, it can mix up their icons,
+- If the plugin starts while an app already has several windows open, it can mix up their icons,
   unless you minimise by clicking the icon.
 - Magnified icons do not show in screenshots and recordings; the bar looks ordinary there. The
   picture above was made with a build that allows it.
@@ -177,8 +177,8 @@ cargo test
 cargo clippy --all-targets
 ```
 
-`build.ps1` makes `bin/genie.exe`. Fenn runs its own copy of the plugin, so copy `bin`,
-`plugin.toml`, `README.md` and `LICENSE` to `%APPDATA%\Fenn\plugins\genie` to use a new build;
+`build.ps1` makes `bin/macos-style.exe`. Fenn runs its own copy of the plugin, so copy `bin`,
+`plugin.toml`, `README.md` and `LICENSE` to `%APPDATA%\Fenn\plugins\macos-style` to use a new build;
 switch the plugin off first, as Windows locks a running .exe.
 
 ## Thanks

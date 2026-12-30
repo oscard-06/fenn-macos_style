@@ -50,7 +50,7 @@ fn main() {
     }
     if let Err(e) = run() {
         // Fenn starts the plugin again, which also gets it a new graphics device.
-        eprintln!("genie stopped: {e}");
+        eprintln!("macos-style stopped: {e}");
         process::exit(1);
     }
 }
@@ -62,7 +62,7 @@ fn run() -> Result<()> {
         // Makes this thread's message queue before anything posts to it.
         let _ = PeekMessageW(&mut MSG::default(), None, 0, 0, PM_NOREMOVE);
     }
-    let folder = env::var_os("FENN_DATA_DIR").map(PathBuf::from).unwrap_or_else(|| env::temp_dir().join("genie"));
+    let folder = env::var_os("FENN_DATA_DIR").map(PathBuf::from).unwrap_or_else(|| env::temp_dir().join("macos-style"));
     // First, so windows left hidden come back even if the graphics then fail.
     let hidden = Hidden::open(folder.clone());
     guard::start(&folder)?;

@@ -3,7 +3,7 @@
 version = 4
 
 [[package]]
-name = "genie"
+name = "macos-style"
 version = "1.0.0"
 dependencies = [
  "serde_json",

@@ -201,7 +201,7 @@ impl Surface {
     /// Makes one covering `area` (left, top, width, height), hidden to begin with.
     pub fn new(area: [i32; 4]) -> Result<Surface> {
         unsafe {
-            let class = w!("GenieSurface");
+            let class = w!("MacosStyleSurface");
             let instance = GetModuleHandleW(None)?.into();
             // Fails harmlessly for the second surface: the first has registered it.
             RegisterClassW(&WNDCLASSW {
@@ -218,7 +218,7 @@ impl Surface {
                     | WS_EX_TOOLWINDOW
                     | WS_EX_NOACTIVATE,
                 class,
-                w!("Genie"),
+                w!("macOS Style"),
                 WS_POPUP,
                 area[0],
                 area[1],
