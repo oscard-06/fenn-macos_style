@@ -141,6 +141,115 @@ One thread animates windows and talks to Fenn, one draws the magnified icons, an
 bar for it, so that nothing holds up a frame. They sleep until there is something to do, and
 draw only while something moves.
 
+An arrow means "uses". Click a box to open its file.
+
+```mermaid
+%% Started from https://gitdiagram.com/oscard-06/fenn-macos_style, arrows redrawn from the code
+flowchart TD
+
+subgraph group_start["Start and safety"]
+  main["Starts and ends everything<br/>[main.rs]"]
+  events["Window events, talk with Fenn<br/>[events.rs]"]
+  hidden["Hidden windows and their list<br/>[hidden.rs]"]
+  guard["Second process, the safety net<br/>[guard.rs]"]
+end
+
+subgraph group_core["Decides what to do"]
+  app["The state, and each event<br/>[app.rs]"]
+end
+
+subgraph group_effect["Genie effect"]
+  overlay["Windows on the move<br/>[overlay.rs]"]
+  genie["The shape at any moment<br/>[genie.rs]"]
+  mirror["Stand-ins for windows<br/>[mirror.rs]"]
+end
+
+subgraph group_icons["Dock magnification"]
+  magnifier["Follows the pointer<br/>[magnifier.rs]"]
+  reader["Reads the bar<br/>[reader.rs]"]
+  dock["Finds icons, makes the wave<br/>[dock.rs]"]
+end
+
+subgraph group_page["Page in the notch"]
+  page["Tile and page<br/>[page.rs]"]
+  preview["The small desktop<br/>[preview.rs]"]
+  settings["Settings and presets<br/>[settings.rs]"]
+end
+
+subgraph group_shared["Shared"]
+  surface["Draws on the screen<br/>[surface.rs]"]
+  bar["Where the taskbar is<br/>[bar.rs]"]
+  icons["Loads app icons<br/>[icons.rs]"]
+  matching["Finds a picture in another<br/>[matching.rs]"]
+  pixels["Screenshots and bitmaps<br/>[pixels.rs]"]
+end
+
+main -->|"starts"| guard
+main -->|"runs"| app
+main -->|"watches windows"| events
+main -->|"opens"| hidden
+guard -->|"shows windows again"| hidden
+app -->|"takes events from"| events
+app -->|"hides and shows"| hidden
+app -->|"animates"| overlay
+app -->|"prepares stand-ins"| mirror
+app -->|"switches and tunes"| magnifier
+app -->|"finds a window's icon"| icons
+app -->|"finds the taskbar"| bar
+app -->|"shows"| page
+overlay -->|"asks for the shape"| genie
+overlay -->|"draws on"| surface
+overlay -->|"follows magnified icons"| magnifier
+magnifier -->|"asks what is there"| reader
+magnifier -->|"asks for the wave"| dock
+magnifier -->|"draws on"| surface
+magnifier -->|"finds the taskbar"| bar
+reader -->|"finds icons and badges"| dock
+reader -->|"gets sharp artwork"| icons
+reader -->|"recognises apps"| matching
+reader -->|"takes screenshots"| pixels
+icons -->|"looks on the bar"| matching
+icons -->|"takes screenshots"| pixels
+mirror -->|"copies windows"| pixels
+page -->|"draws"| preview
+page -->|"changes"| settings
+preview -->|"same shape"| genie
+preview -->|"same wave"| dock
+
+click main "https://github.com/oscard-06/fenn-macos_style/blob/main/src/main.rs"
+click events "https://github.com/oscard-06/fenn-macos_style/blob/main/src/events.rs"
+click hidden "https://github.com/oscard-06/fenn-macos_style/blob/main/src/hidden.rs"
+click guard "https://github.com/oscard-06/fenn-macos_style/blob/main/src/guard.rs"
+click app "https://github.com/oscard-06/fenn-macos_style/blob/main/src/app.rs"
+click overlay "https://github.com/oscard-06/fenn-macos_style/blob/main/src/overlay.rs"
+click genie "https://github.com/oscard-06/fenn-macos_style/blob/main/src/genie.rs"
+click mirror "https://github.com/oscard-06/fenn-macos_style/blob/main/src/mirror.rs"
+click magnifier "https://github.com/oscard-06/fenn-macos_style/blob/main/src/magnifier.rs"
+click reader "https://github.com/oscard-06/fenn-macos_style/blob/main/src/reader.rs"
+click dock "https://github.com/oscard-06/fenn-macos_style/blob/main/src/dock.rs"
+click page "https://github.com/oscard-06/fenn-macos_style/blob/main/src/page.rs"
+click preview "https://github.com/oscard-06/fenn-macos_style/blob/main/src/preview.rs"
+click settings "https://github.com/oscard-06/fenn-macos_style/blob/main/src/settings.rs"
+click surface "https://github.com/oscard-06/fenn-macos_style/blob/main/src/surface.rs"
+click bar "https://github.com/oscard-06/fenn-macos_style/blob/main/src/bar.rs"
+click icons "https://github.com/oscard-06/fenn-macos_style/blob/main/src/icons.rs"
+click matching "https://github.com/oscard-06/fenn-macos_style/blob/main/src/matching.rs"
+click pixels "https://github.com/oscard-06/fenn-macos_style/blob/main/src/pixels.rs"
+
+classDef toneBlue fill:#dbeafe,stroke:#2563eb,stroke-width:1.5px,color:#172554
+classDef toneAmber fill:#fef3c7,stroke:#d97706,stroke-width:1.5px,color:#78350f
+classDef toneMint fill:#dcfce7,stroke:#16a34a,stroke-width:1.5px,color:#14532d
+classDef toneRose fill:#ffe4e6,stroke:#e11d48,stroke-width:1.5px,color:#881337
+classDef toneIndigo fill:#e0e7ff,stroke:#4f46e5,stroke-width:1.5px,color:#312e81
+classDef toneTeal fill:#ccfbf1,stroke:#0f766e,stroke-width:1.5px,color:#134e4a
+class main,events,hidden,guard toneBlue
+class app toneRose
+class overlay,genie,mirror toneAmber
+class magnifier,reader,dock toneMint
+class page,preview,settings toneIndigo
+class surface,bar,icons,matching,pixels toneTeal
+```
+
 <details>
 <summary><b>What is in each file</b></summary>
 
