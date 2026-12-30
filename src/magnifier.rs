@@ -23,7 +23,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::Result;
 
 use crate::bar;
-use crate::dock::{self, ICON, PITCH, Piece};
+use crate::dock::{self, DIVIDER, ICON, PITCH, Piece};
 use crate::events::{self, tell_fenn};
 use crate::icons::App;
 use crate::reader::{Reader, Seen, Top, View};
@@ -229,7 +229,7 @@ impl Thread {
             let _ = GetCursorPos(&mut pointer);
         }
         let (monitor, _, scale) = window::monitor(at(pointer));
-        let over = (pointer.y >= bar::strip(monitor, scale).top).then(|| bar::under_pointer(pointer)).flatten();
+        let over = bar::low_enough(pointer, monitor, scale).then(|| bar::under_pointer(pointer)).flatten();
         let wanted = self.look.filter(|_| window::animations_wanted());
         if self.amount == 0.0 {
             if wanted.is_none() || over.is_none() {
@@ -332,10 +332,8 @@ impl Thread {
         let Some((bar, scale, leading)) = self.bar else { return false };
         let x = (pointer.x - bar.left) as f32;
         let mut taking_part = self.icons.iter().enumerate().filter(|(i, icon)| icon.takes_part(*i, leading, buttons));
-        let Some((_, first)) = taking_part.next() else { return false };
-        let last = taking_part.next_back().map_or(first, |(_, last)| last);
-        let margin = PITCH / 2.0 * scale;
-        (first.seen.x - margin..last.seen.x + margin).contains(&x)
+        // Half the way across a divider, so there is no hole in the row at one.
+        taking_part.any(|(_, icon)| (icon.seen.x - x).abs() <= (PITCH + DIVIDER) / 2.0 * scale)
     }
 
     fn draw(&mut self, wanted: &Magnify) -> Result<()> {
@@ -442,7 +440,7 @@ unsafe extern "system" fn pointer_moved(_: HWINEVENTHOOK, _: u32, _: HWND, objec
         let _ = GetCursorPos(&mut p);
     }
     let (monitor, _, scale) = window::monitor(at(p));
-    if p.y >= bar::strip(monitor, scale).top {
+    if bar::low_enough(p, monitor, scale) {
         events::wake(unsafe { GetCurrentThreadId() });
     }
 }

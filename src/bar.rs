@@ -3,10 +3,12 @@
 use windows::Win32::Foundation::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-use crate::window;
+use crate::{icons, window};
 
 /// Height of the bar in points. Its window is taller, to leave room for previews.
 const HEIGHT: f32 = 50.0;
+/// How far the bar of Fenn's floating style stays off the monitor's lower edge, in points.
+const GAP: f32 = 6.0;
 /// Titles of Fenn's window for the bar and of the one that blurs what is behind it.
 const BAR: &str = "Fenn Taskbar";
 const BACKDROP: &str = "Fenn backdrop";
@@ -32,9 +34,15 @@ pub fn under_pointer(p: POINT) -> Option<HWND> {
     }
 }
 
-/// The strip of a monitor's lower edge where Fenn's bar goes.
-pub fn strip(monitor: RECT, scale: f32) -> RECT {
-    RECT { top: monitor.bottom - (HEIGHT * scale) as i32, ..monitor }
+/// Where Fenn's bar goes on a monitor.
+fn strip(monitor: RECT, floating: bool, scale: f32) -> RECT {
+    let bottom = monitor.bottom - if floating { (GAP * scale) as i32 } else { 0 };
+    RECT { top: bottom - (HEIGHT * scale) as i32, bottom, ..monitor }
+}
+
+/// Whether `p` is as low on a monitor as Fenn's bar reaches in any of its styles.
+pub fn low_enough(p: POINT, monitor: RECT, scale: f32) -> bool {
+    p.y >= strip(monitor, true, scale).top
 }
 
 /// Fenn's bar on the monitor `monitor`.
@@ -54,5 +62,20 @@ pub fn bar(monitor: RECT, scale: f32) -> Option<Bar> {
     };
     let (_, whole) = *windows.iter().find(|(h, r)| title(*h) == BAR && inside(r))?;
     let (lowest, _) = *windows.iter().rev().find(|(_, r)| *r == whole)?;
-    Some(Bar { rect: strip(whole, scale), lowest })
+    Some(Bar { rect: strip(whole, icons::bar_floats(), scale), lowest })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_floating_bar_is_a_little_higher() {
+        let monitor = RECT { left: 0, top: 0, right: 3440, bottom: 1440 };
+        assert_eq!(strip(monitor, false, 1.0), RECT { top: 1390, ..monitor });
+        assert_eq!(strip(monitor, true, 1.0), RECT { top: 1384, bottom: 1434, ..monitor });
+        assert!(
+            low_enough(POINT { x: 9, y: 1384 }, monitor, 1.0) && !low_enough(POINT { x: 9, y: 1383 }, monitor, 1.0)
+        );
+    }
 }

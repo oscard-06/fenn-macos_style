@@ -19,11 +19,12 @@ else to install.
 
 ## Get it
 
-1. Download `macos-style-1.0.0.zip` from the [latest release](https://github.com/oscard-06/fenn-macos_style/releases/latest).
+1. Download `macos-style-1.0.1.zip` from the [latest release](https://github.com/oscard-06/fenn-macos_style/releases/latest).
 2. Drop the zip on Fenn's notch.
 3. Minimise something.
 
-You need Windows 11, with Fenn's taskbar switched on at the bottom of the screen.
+You need Windows 11, with Fenn's taskbar switched on at the bottom of the screen, in any of its
+five styles.
 
 > **Try this first:** hold <kbd>Shift</kbd> while you minimise or restore. Slow motion, just like on a Mac.
 
@@ -209,6 +210,7 @@ reader -->|"gets sharp artwork"| icons
 reader -->|"recognises apps"| matching
 reader -->|"takes screenshots"| pixels
 icons -->|"looks on the bar"| matching
+bar -->|"asks for the bar's style"| icons
 icons -->|"takes screenshots"| pixels
 mirror -->|"copies windows"| pixels
 page -->|"draws"| preview

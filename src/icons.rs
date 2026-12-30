@@ -202,6 +202,18 @@ fn config() -> String {
     fs::read_to_string(fenn_folder().join("config.toml")).unwrap_or_default()
 }
 
+/// Whether Fenn's bar has the style that stays off the screen's edge.
+pub fn bar_floats() -> bool {
+    bar_setting(&config(), "style").as_deref() == Some("floating")
+}
+
+/// What Fenn's settings say about its bar (`[taskbar]`).
+fn bar_setting(config: &str, name: &str) -> Option<String> {
+    let lines = config.lines().map(str::trim).skip_while(|l| *l != "[taskbar]").skip(1);
+    let mut settings = lines.take_while(|l| !l.starts_with('[')).filter_map(|l| l.split_once('='));
+    settings.find(|(key, _)| key.trim() == name).map(|(_, value)| bare(value))
+}
+
 /// The name Windows' shell has for an app by its ID.
 fn in_apps_folder(id: &str) -> String {
     format!("shell:AppsFolder\\{id}")
@@ -416,6 +428,15 @@ mod tests {
         assert_eq!(find("C:\\Local\\Figma\\app-126.13.7\\Update.exe"), None);
         assert!(same_program("C:\\Local\\Discord\\phoenix-2.0.102170\\Discord.exe", "c:\\local\\discord\\discord.exe"));
         assert!(!same_program("", ""));
+    }
+
+    #[test]
+    fn the_style_of_the_bar_is_read_from_fenns_settings() {
+        let config =
+            "[notch]\nstyle = \"no\"\n\n[taskbar]\nenabled = true\nstyle = \"floating\"\n\n[launcher]\nwidth = 5\n";
+        assert_eq!(bar_setting(config, "style").as_deref(), Some("floating"));
+        assert_eq!(bar_setting(config, "width"), None, "that is another table's");
+        assert_eq!(bar_setting("", "style"), None);
     }
 
     #[test]

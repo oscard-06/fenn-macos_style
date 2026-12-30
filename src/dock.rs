@@ -7,7 +7,9 @@ use crate::settings::Look;
 
 /// Distance between neighbouring icons on Fenn's bar, and the extra a divider takes, in points.
 pub const PITCH: f32 = 44.0;
-const DIVIDER: f32 = 11.0;
+pub const DIVIDER: f32 = 11.0;
+/// The centre of the first icon of a row that begins at the bar's left end, in points.
+const START: f32 = 27.0;
 /// Size of an icon, in points.
 pub const ICON: f32 = 22.0;
 /// What is lifted off the bar with each icon, from its centre, in points: enough for a badge
@@ -36,9 +38,12 @@ fn furthest(a: [f32; 3], b: [f32; 3]) -> f32 {
     (0..3).map(|c| (a[c] - b[c]).abs()).fold(0.0, f32::max)
 }
 
-/// The centres of the app icons in a picture of the whole bar, left to right. They are the
-/// longest run of icon-sized things an even distance apart; the tray, clock and plugins are
-/// closer together or uneven.
+/// The centres of the app icons in a picture of the whole bar, left to right, after those of
+/// Start and search. They are the longest run of icon-sized things an even distance apart; the
+/// tray, clock and plugins are closer together or uneven.
+///
+/// Fenn has styles that put Start and search at the bar's left end, away from the apps. The
+/// apps are in the middle then, which tells even one or two of them from the rest.
 pub fn icons(bar: &Plane, scale: f32) -> Vec<f32> {
     let half = (13.0 * scale) as usize;
     let (from, to) = ((bar.h / 2).saturating_sub(half).max(1), (bar.h / 2 + half).min(bar.h));
@@ -62,8 +67,22 @@ pub fn icons(bar: &Plane, scale: f32) -> Vec<f32> {
         .filter(|(a, b)| (10.0 * scale..34.0 * scale).contains(&((b - a) as f32)))
         .map(|(a, b)| (a + b) as f32 / 2.0)
         .collect();
-    let longest = (0..centres.len()).map(|i| run(&centres[i..], scale)).max_by_key(Vec::len).unwrap_or_default();
-    if longest.len() < 3 { Vec::new() } else { straighten(&longest, scale) }
+    let runs = || (0..centres.len()).map(|i| run(&centres[i..], scale));
+    let near = |x: f32, place: f32| (x - place).abs() < ASIDE * scale;
+    let mut start = runs().next().filter(|r| near(r[0], START * scale)).unwrap_or_default();
+    let in_middle = |r: &Vec<f32>| near((r[0] + r[r.len() - 1]) / 2.0, bar.w as f32 / 2.0);
+    let apps = runs()
+        .max_by_key(Vec::len)
+        .filter(|r| r.len() >= 3)
+        .or_else(|| runs().filter(in_middle).max_by_key(Vec::len).filter(|_| !start.is_empty()))
+        .unwrap_or_default();
+    if apps.is_empty() || start.last() >= apps.first() {
+        // There are none, or all of it is one row.
+        return straighten(&apps, scale);
+    }
+    start.truncate(2);
+    start.extend(apps);
+    straighten(&start, scale)
 }
 
 /// The run that starts at the first of `centres`, with icons too faint to be seen put in.
@@ -318,6 +337,27 @@ mod tests {
         let found = icons(&lit, 1.0);
         assert!(found.len() == 5 && found.iter().zip(0..).all(|(x, i)| (x - 112.0 - i as f32 * 44.0).abs() <= 1.0));
         assert!(icons(&bar(&[]), 1.0).is_empty(), "the tray alone is not a row of apps");
+    }
+
+    #[test]
+    fn finds_start_and_search_away_from_the_apps() {
+        let near = |found: &[f32], expected: &[f32]| {
+            found.len() == expected.len() && found.iter().zip(expected).all(|(a, b)| (a - b).abs() <= 1.0)
+        };
+        for apps in [&[450][..], &[428, 472], &[406, 450, 494], &[362, 406, 450, 494, 538]] {
+            let at: Vec<usize> = [27, 71].iter().chain(apps).copied().collect();
+            let expected: Vec<f32> = at.iter().map(|&x| x as f32).collect();
+            let found = icons(&bar(&at), 1.0);
+            assert!(near(&found, &expected), "{found:?}");
+            assert_eq!(leading(&found, 1.0), 2);
+            // Search can be switched off.
+            let found = icons(&bar(&[&at[..1], apps].concat()), 1.0);
+            assert!(near(&found, &[&expected[..1], &expected[2..]].concat()), "{found:?}");
+            assert_eq!(leading(&found, 1.0), 1);
+        }
+        assert!(icons(&bar(&[27, 71]), 1.0).is_empty(), "no apps");
+        let found = icons(&bar(&[27, 71, 126, 170]), 1.0);
+        assert!(near(&found, &[27.0, 71.0, 126.0, 170.0]), "all in one row at the left: {found:?}");
     }
 
     #[test]
