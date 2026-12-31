@@ -13,6 +13,18 @@ pub struct Pixels {
 }
 
 impl Pixels {
+    /// Whether nothing has been drawn yet below where a window has its title bar.
+    pub fn blank(&self) -> bool {
+        const TITLE: usize = 48;
+        const STEP: usize = 3;
+        let (width, height) = (self.width as usize, self.height as usize);
+        let mut seen = (TITLE.min(height)..height * 19 / 20).step_by(STEP).flat_map(|y| {
+            (width / 20..width * 19 / 20).step_by(STEP).map(move |x| &self.bgra[(y * width + x) * 4..][..4])
+        });
+        let Some(first) = seen.next() else { return true };
+        seen.all(|p| p.iter().zip(first).all(|(a, b)| a.abs_diff(*b) < 8))
+    }
+
     /// The part of `width` by `height` pixels whose left upper corner is at (x, y).
     pub fn part(&self, x: usize, y: usize, width: usize, height: usize) -> Pixels {
         let row = |y: usize| &self.bgra[(y * self.width as usize + x) * 4..][..width * 4];
@@ -146,5 +158,17 @@ mod tests {
         let padded = Pixels { bgra: vec![9; 2 * 3 * 4], width: 2, height: 3 }.padded(2);
         assert_eq!((padded.width, padded.height, padded.part(2, 2, 2, 3).bgra), (6, 7, vec![9; 24]));
         assert_eq!(padded.bgra.iter().filter(|&&v| v == 9).count(), 24);
+    }
+
+    #[test]
+    fn a_window_is_blank_until_something_shows_below_its_title() {
+        let mut window = Pixels { bgra: vec![30; 400 * 300 * 4], width: 400, height: 300 };
+        let mut draw = |y: usize| {
+            window.bgra[(y * 400 + 100) * 4..][..20 * 4].fill(200);
+            window.blank()
+        };
+        assert!(draw(20), "that is the title");
+        assert!(!draw(48 + 30), "a word in the window");
+        assert!(Pixels { bgra: vec![0; 4], width: 1, height: 1 }.blank());
     }
 }

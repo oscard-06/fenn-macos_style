@@ -25,12 +25,16 @@ fn title(h: HWND) -> String {
     String::from_utf16_lossy(&buffer[..n.max(0) as usize])
 }
 
+pub fn is_bar(h: HWND) -> bool {
+    title(h) == BAR
+}
+
 /// Fenn's window for the bar the pointer is on, at `p`, if that is really there: not behind a
 /// fullscreen window, nor hidden.
 pub fn under_pointer(p: POINT) -> Option<HWND> {
     unsafe {
         let top = GetAncestor(WindowFromPoint(p), GA_ROOT);
-        (title(top) == BAR).then_some(top)
+        is_bar(top).then_some(top)
     }
 }
 
@@ -60,7 +64,7 @@ pub fn bar(monitor: RECT, scale: f32) -> Option<Bar> {
     let inside = |r: &RECT| {
         r.left >= monitor.left && r.right <= monitor.right && r.bottom <= monitor.bottom && r.top >= monitor.top
     };
-    let (_, whole) = *windows.iter().find(|(h, r)| title(*h) == BAR && inside(r))?;
+    let (_, whole) = *windows.iter().find(|(h, r)| is_bar(*h) && inside(r))?;
     let (lowest, _) = *windows.iter().rev().find(|(_, r)| *r == whole)?;
     Some(Bar { rect: strip(whole, icons::bar_floats(), scale), lowest })
 }

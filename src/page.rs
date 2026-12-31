@@ -103,6 +103,10 @@ impl Page {
                 settings.on = value.as_bool().unwrap_or(!settings.on);
                 return Change::Settled;
             }
+            ("launch", _) => {
+                settings.launch = value.as_bool().unwrap_or(!settings.launch);
+                return Change::Settled;
+            }
             ("magnify", _) => {
                 settings.magnify = value.as_bool().unwrap_or(!settings.magnify);
                 return Change::Settled;
@@ -266,6 +270,8 @@ impl Page {
             side.push(
                 json!({"type": "chips", "id": "easing", "options": Easing::ALL.map(|e| e.1), "selected": easing}),
             );
+            side.push(json!({"type": "toggle", "id": "launch", "value": settings.launch,
+                "label": "Animate opening apps", "tooltip": "Apps opened from the taskbar pour out of their icon as well"}));
         } else {
             let (name, icon, color) = face(settings);
             side.push(caption(&icon, &name, &color));
@@ -470,7 +476,7 @@ mod tests {
     use super::*;
 
     fn start() -> (Page, Settings) {
-        let settings = Settings { on: true, magnify: true, buttons: false, look: MAC, saved: Vec::new() };
+        let settings = Settings { on: true, launch: true, magnify: true, buttons: false, look: MAC, saved: Vec::new() };
         (Page::new(), settings)
     }
 

@@ -353,6 +353,8 @@ pub fn built_in() -> Vec<Preset> {
 pub struct Settings {
     /// Whether windows are animated.
     pub on: bool,
+    /// Whether apps opened from the bar are animated as well.
+    pub launch: bool,
     /// Whether the bar's icons are magnified.
     pub magnify: bool,
     /// Whether Start and search are magnified along with the apps.
@@ -386,6 +388,7 @@ impl Settings {
         let saved = v["saved"].as_array().into_iter().flatten().filter_map(preset_from_json).take(MOST).collect();
         Settings {
             on: v["on"].as_bool().unwrap_or(true),
+            launch: v["launch"].as_bool().unwrap_or(true),
             magnify: v["magnify"].as_bool().unwrap_or(true),
             buttons: v["buttons"].as_bool().unwrap_or(false),
             look: look_from_json(&v["look"]),
@@ -399,7 +402,8 @@ impl Settings {
             .iter()
             .map(|p| json!({"name": p.name, "icon": p.icon, "color": p.color, "look": look_to_json(&p.look)}))
             .collect();
-        json!({"on": self.on, "magnify": self.magnify, "buttons": self.buttons, "look": look_to_json(&self.look), "saved": saved})
+        json!({"on": self.on, "launch": self.launch, "magnify": self.magnify, "buttons": self.buttons,
+               "look": look_to_json(&self.look), "saved": saved})
     }
 
     /// Saves the present look as `name`, in place of one of the user's own by that name.
@@ -465,8 +469,14 @@ mod tests {
 
     #[test]
     fn everything_survives_being_written_and_read() {
-        let mut settings =
-            Settings { on: false, magnify: true, buttons: true, look: built_in()[3].look, saved: Vec::new() };
+        let mut settings = Settings {
+            on: false,
+            launch: false,
+            magnify: true,
+            buttons: true,
+            look: built_in()[3].look,
+            saved: Vec::new(),
+        };
         assert!(settings.keep(" Mine ", "flame", "#34C77B"));
         assert_eq!(Settings::from_json(&settings.to_json()), settings);
         assert_eq!(settings.saved[0].name, "Mine");
@@ -478,7 +488,7 @@ mod tests {
                        "saved": [7, {"name": " "}, {"name": "ok", "color": "nonsense"}]}"#;
         let read = Settings::from_json(&serde_json::from_str(text).unwrap());
         assert_eq!(read.look, Look { closing: 2.0, size: 2.0, ..MAC });
-        assert!(!read.on && read.magnify);
+        assert!(!read.on && read.launch && read.magnify);
         assert_eq!(read.saved.len(), 1);
         assert_eq!(read.saved[0].color, COLORS[0]);
     }

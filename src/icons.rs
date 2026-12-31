@@ -54,9 +54,13 @@ impl Finder {
     /// The centres of the window's icon on the bar, in screen pixels, left to right: more than one
     /// if the app has several windows.
     pub fn find(&mut self, h: HWND, program: &Path, bar: RECT, scale: f32) -> Vec<POINT> {
+        pixels::screenshot(bar).map_or_else(Vec::new, |shot| self.find_in(&shot, h, program, bar, scale))
+    }
+
+    /// The same in a screenshot of the bar taken before.
+    pub fn find_in(&mut self, shot: &Pixels, h: HWND, program: &Path, bar: RECT, scale: f32) -> Vec<POINT> {
         let pictures = self.load(h, program);
-        let Some(shot) = pixels::screenshot(bar) else { return Vec::new() };
-        let mut places: Vec<POINT> = copies(&Plane::new(&shot), pictures, scale)
+        let mut places: Vec<POINT> = copies(&Plane::new(shot), pictures, scale)
             .into_iter()
             .map(|(_, x, y)| POINT { x: bar.left + x as i32, y: bar.top + y as i32 })
             .collect();

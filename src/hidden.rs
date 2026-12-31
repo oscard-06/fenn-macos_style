@@ -13,7 +13,7 @@ use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-use crate::window::{hwnd, pid_of};
+use crate::window::{answers, hwnd, pid_of};
 
 /// The transparency settings of a layered window.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -83,7 +83,7 @@ impl Hidden {
         let extra = extended_style(w);
         let layered = extra & WS_EX_LAYERED.0 != 0;
         let layer = Layer::of(w);
-        if layered && layer.is_none() {
+        if layered && layer.is_none() || !layered && !answers(w) {
             return false;
         }
         self.windows.insert(h, Entry { pid: pid_of(w), layer: layer.filter(|_| layered) });
@@ -142,6 +142,9 @@ fn put_back(h: isize, entry: Entry) {
         return;
     }
     Layer { key: 0, alpha: 255, flags: LWA_ALPHA.0 }.apply(w);
+    if !answers(w) {
+        return; // it can be seen, and an opaque layer does no harm
+    }
     set_extended_style(w, extended_style(w) & !WS_EX_LAYERED.0);
     // Without the layer some windows need telling to paint themselves again.
     unsafe {

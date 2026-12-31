@@ -53,6 +53,9 @@ holds them against his 120 fps recording of a real minimise:
 
 Several windows of the same app? Each one goes to its own icon.
 
+Apps you open from the taskbar pour out of their icon too, in whichever preset you use. Prefer them
+to open the usual way? Switch off **Animate opening apps**.
+
 ## Make it yours
 
 Click the tile in the notch. A small desktop shows every change as you make it.
@@ -104,6 +107,10 @@ work. They stay in memory and are never saved, and it makes no network connectio
 - Keeps a minimised window fully transparent, so that it does not flash before it pours back
   out. The windows are listed in the plugin's data folder; a second small process shows them
   again if the plugin is killed, and so does the next start.
+- Hides an app's new window as it appears after you click the app's icon on the taskbar, until
+  there is something to see in it, for at most 0.4 seconds once it is on screen. Any other new
+  window that appears in the 10 seconds after a click is hidden for a moment too, while the
+  plugin checks whose it is.
 - Finds icons by looking for the app's picture in a screenshot of the taskbar. If it is not
   there, the window goes to the pointer if that is on the bar, else to where the icon last
   was, else to the middle.
@@ -127,6 +134,9 @@ work. They stay in memory and are never saved, and it makes no network connectio
   comes back at once: Windows gives no way to hide it that could be undone.
 - What pours out is the window as it was when minimised. Anything that changed since appears
   when it lands.
+- An app that takes longer than 10 seconds to open, or whose icon is not recognised, opens the
+  usual way. So does one opened from the Start menu or by a shortcut. One that shows nothing in
+  its window at first pours out empty and fills in afterwards.
 - If the plugin starts while an app already has several windows open, it can mix up their icons,
   unless you minimise by clicking the icon.
 - Magnified icons do not show in screenshots and recordings; the bar looks ordinary there. The
@@ -203,6 +213,7 @@ app -->|"prepares stand-ins"| mirror
 app -->|"switches and tunes"| magnifier
 app -->|"finds a window's icon"| icons
 app -->|"finds the taskbar"| bar
+app -->|"takes screenshots"| pixels
 app -->|"shows"| page
 overlay -->|"asks for the shape"| genie
 overlay -->|"draws on"| surface

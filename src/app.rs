@@ -7,10 +7,14 @@
 //!    The overlay plays the effect and the real window is hidden, ready for step 3.
 //! 3. When it is restored, the picture pours back out over the still invisible window, which
 //!    is shown again just before the picture goes.
+//!
+//! One that opens after a click on its icon goes through step 3 as well: it is hidden as soon as
+//! it appears, and pours out once there is something to see in it.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use windows::Win32::Foundation::*;
@@ -28,14 +32,31 @@ use crate::magnifier::{Magnifier, Magnify};
 use crate::mirror::{Mirrors, StandIn};
 use crate::overlay::{Motion, Overlay, Route};
 use crate::page::{Change, Page};
+use crate::pixels::{self, Pixels};
 use crate::settings::Settings;
 use crate::surface::Picture;
 use crate::window::{self, hwnd};
 
 /// The slot a window pours into, in points: about the size of an icon's place on the bar.
 const SLOT: f32 = 36.0;
+/// How long after a click on its icon a window still counts as opened by it.
+const LAUNCH: Duration = Duration::from_secs(10);
+/// How long a window that opens may take to show something, before it pours out as it is.
+const PATIENCE: Duration = Duration::from_millis(400);
+/// The same for a window that is not even on the screen yet.
+const CLOAKED: Duration = Duration::from_secs(2);
 /// Milliseconds between frames of the preview in the notch.
 const PREVIEW: u32 = 33;
+
+/// A click on the bar. The bar moves its icons when one is added, so it is kept as it was.
+struct Click {
+    at: Instant,
+    /// The middle of the icon under the pointer, or the pointer itself.
+    x: f32,
+    bar: RECT,
+    scale: f32,
+    shot: Pixels,
+}
 
 pub struct App {
     /// Fenn's data folder for this plugin.
@@ -58,6 +79,10 @@ pub struct App {
     pictures: HashMap<isize, Picture>,
     /// Where each program's icon was last found.
     places: HashMap<PathBuf, POINT>,
+    /// The last click on the bar, if no window has come of it yet.
+    click: Option<Click>,
+    /// Windows opened from the bar that are still hidden, and since when.
+    opening: HashMap<isize, Instant>,
 }
 
 impl App {
@@ -77,6 +102,8 @@ impl App {
             frames: HashMap::new(),
             pictures: HashMap::new(),
             places: HashMap::new(),
+            click: None,
+            opening: HashMap::new(),
         })
     }
 
@@ -91,7 +118,9 @@ impl App {
             let mut tick = false;
             unsafe {
                 // While something moves, drawing sets the pace instead.
-                if !self.overlay.busy() {
+                if !self.overlay.busy() && !self.opening.is_empty() {
+                    MsgWaitForMultipleObjects(None, false, 16, QS_ALLINPUT); // to look again soon
+                } else if !self.overlay.busy() {
                     if !GetMessageW(&mut message, None, 0, 0).as_bool() {
                         return Ok(());
                     }
@@ -112,6 +141,7 @@ impl App {
             while let Some((event, h)) = events::next() {
                 self.event(event, h)?;
             }
+            self.open_ready()?;
             self.play_preview(tick);
             if self.overlay.busy() {
                 for h in self.overlay.frame()? {
@@ -128,6 +158,7 @@ impl App {
         self.mirrors.clear();
         self.pictures.clear();
         self.frames.clear();
+        self.opening.clear();
         for h in self.ours.drain(..) {
             window::set_quiet(hwnd(h), false);
         }
@@ -221,13 +252,23 @@ impl App {
     fn event(&mut self, event: u32, h: isize) -> Result<()> {
         match event {
             EVENT_SYSTEM_MINIMIZESTART => self.minimised(h)?,
+            EVENT_SYSTEM_CAPTURESTART => {
+                if bar::is_bar(hwnd(h)) {
+                    self.click = self.clicked();
+                }
+            }
             EVENT_OBJECT_DESTROY => self.forget(h),
             // Everything on screen reports these, down to the pointer.
             EVENT_OBJECT_LOCATIONCHANGE if !self.ours.contains(&h) => {}
             _ => {
                 self.maybe_restored(h)?;
+                // Before anything that takes time, or it would be seen.
+                let opened = (self.may_be_launched(h) && self.hidden.hide(h)).then(Instant::now);
                 self.adopt(h)?;
                 self.prepare(h, event);
+                if let Some(since) = opened {
+                    self.opened(h, since);
+                }
             }
         }
         Ok(())
@@ -287,7 +328,69 @@ impl App {
         }
     }
 
+    /// Notes a click on the bar, which happens now.
+    fn clicked(&self) -> Option<Click> {
+        let p = pointer()?;
+        let (monitor, _, scale) = window::monitor(RECT { left: p.x, top: p.y, right: p.x + 1, bottom: p.y + 1 });
+        let bar = bar::bar(monitor, scale)?.rect;
+        let x = self.magnifier.places.clicked(p.x as f32, scale).unwrap_or(p.x as f32);
+        Some(Click { at: Instant::now(), x, bar, scale, shot: pixels::screenshot(bar)? })
+    }
+
+    /// Whether this is a new window that a click on the bar may have opened.
+    fn may_be_launched(&self, h: isize) -> bool {
+        self.click.as_ref().is_some_and(|click| click.at.elapsed() < LAUNCH)
+            && self.settings.on
+            && self.settings.launch
+            && !self.ours.contains(&h)
+            && window::will_be_app(hwnd(h))
+            && !window::minimised(hwnd(h))
+    }
+
+    /// Keeps a new window, already hidden, for `open_ready` if it was its icon that was clicked.
+    fn opened(&mut self, h: isize, since: Instant) {
+        let from_icon = self.click.as_ref().is_some_and(|&Click { x, bar, scale, ref shot, .. }| {
+            let program = window::program(hwnd(h)).unwrap_or_default();
+            let icons = self.finder.find_in(shot, hwnd(h), &program, bar, scale);
+            icons.iter().any(|icon| (icon.x as f32 - x).abs() <= SLOT / 2.0 * scale)
+        });
+        if from_icon {
+            self.click = None;
+            self.opening.insert(h, since);
+        } else {
+            self.reveal(h);
+        }
+    }
+
+    /// Lets windows that have opened pour out, once there is something to see in them.
+    fn open_ready(&mut self) -> Result<()> {
+        for (h, since) in self.opening.clone() {
+            // Some apps keep their new window off the screen until it is ready.
+            let shown = window::is_app(hwnd(h)) && self.ours.contains(&h);
+            let frame = window::frame(hwnd(h)).filter(|_| shown);
+            let pixels = frame.and_then(|frame| {
+                if !self.mirrors.ready(h, frame) {
+                    self.mirrors.prepare(h);
+                }
+                self.mirrors.copy(h, None)
+            });
+            let patience = if shown { PATIENCE } else { CLOAKED };
+            if since.elapsed() < patience && pixels.as_ref().is_none_or(Pixels::blank) {
+                continue;
+            }
+            self.opening.remove(&h);
+            if let Some(pixels) = pixels {
+                self.pictures.insert(h, self.overlay.picture(&pixels)?);
+                self.maybe_restored(h)?;
+            } else {
+                self.reveal(h);
+            }
+        }
+        Ok(())
+    }
+
     fn minimised(&mut self, h: isize) -> Result<()> {
+        self.opening.remove(&h);
         if !self.settings.on || !self.ours.contains(&h) || self.overlay.restoring(h) == Some(false) {
             return Ok(());
         }
@@ -302,7 +405,8 @@ impl App {
     /// Called for any sign of life from a window, as Windows reports a restored window's
     /// focus before the restore itself.
     fn maybe_restored(&mut self, h: isize) -> Result<()> {
-        if !self.hidden.contains(h) || window::minimised(hwnd(h)) || self.overlay.restoring(h) == Some(true) {
+        let coming = self.opening.contains_key(&h) || self.overlay.restoring(h) == Some(true);
+        if !self.hidden.contains(h) || window::minimised(hwnd(h)) || coming {
             return Ok(());
         }
         let moving = match window::frame(hwnd(h)) {
@@ -330,6 +434,7 @@ impl App {
             self.overlay.cancel(h);
             self.mirrors.remove(h);
             self.frames.remove(&h);
+            self.opening.remove(&h);
         }
     }
 
@@ -357,6 +462,7 @@ impl App {
         };
         self.pictures.insert(h, picture.clone());
         self.aim(h, &mut route);
+        self.click = None; // it was for this window
         let look = self.settings.look;
         // As on a Mac, holding Shift plays the effect in slow motion.
         let slow = if held_down(VK_SHIFT) { look.slow } else { 1.0 };
@@ -429,8 +535,12 @@ fn held_down(key: VIRTUAL_KEY) -> bool {
     unsafe { GetAsyncKeyState(key.0 as i32) < 0 }
 }
 
-fn pointer_in(r: RECT) -> Option<POINT> {
+fn pointer() -> Option<POINT> {
     let mut p = POINT::default();
     unsafe { GetCursorPos(&mut p).ok()? };
-    (p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom).then_some(p)
+    Some(p)
+}
+
+fn pointer_in(r: RECT) -> Option<POINT> {
+    pointer().filter(|p| p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom)
 }

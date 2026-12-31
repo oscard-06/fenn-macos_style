@@ -2,6 +2,14 @@
 
 What is new in each version of macOS Style, newest first. Dates are year-month-day.
 
+## [1.1.0] - 2026-12-31
+
+### Added
+
+- **Apps pour out of their icon when you open them from the taskbar**, not only when you restore
+  them. It follows your preset or your own settings, like every other window. "Animate opening apps"
+  on the Animation tab turns it off.
+
 ## [1.0.2] - 2026-12-30
 
 ### Fixed
@@ -40,6 +48,7 @@ The first release.
 - **Presets:** six to start from, and room for 24 of your own.
 - **A page in the notch** where all of it can be changed, with a live preview.
 
+[1.1.0]: https://github.com/oscard-06/fenn-macos_style/compare/v1.0.2...v1.1.0
 [1.0.2]: https://github.com/oscard-06/fenn-macos_style/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/oscard-06/fenn-macos_style/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/oscard-06/fenn-macos_style/releases/tag/v1.0.0

@@ -67,17 +67,23 @@ pub fn monitor(r: RECT) -> (RECT, RECT, f32) {
 
 /// An ordinary app window: on screen (or minimised), nobody else's, able to be minimised.
 pub fn is_app(h: HWND) -> bool {
+    let mut cloaked = 0u32;
+    unsafe {
+        let _ = DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut _ as *mut c_void, 4);
+    }
+    cloaked == 0 && will_be_app(h)
+}
+
+/// The same, though it may still be cloaked: shown, but kept off the screen until it is ready.
+pub fn will_be_app(h: HWND) -> bool {
     unsafe {
         let style = GetWindowLongPtrW(h, GWL_STYLE) as u32;
         let extra = GetWindowLongPtrW(h, GWL_EXSTYLE) as u32;
-        let mut cloaked = 0u32;
-        let _ = DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut _ as *mut c_void, 4);
         IsWindowVisible(h).as_bool()
             && GetAncestor(h, GA_ROOT) == h
             && GetWindow(h, GW_OWNER).is_err()
             && extra & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) == 0
             && style & WS_MINIMIZEBOX.0 != 0
-            && cloaked == 0
     }
 }
 
@@ -115,6 +121,12 @@ pub fn animations_wanted() -> bool {
 pub fn set_quiet(h: HWND, quiet: bool) -> bool {
     let value = BOOL::from(quiet);
     unsafe { DwmSetWindowAttribute(h, DWMWA_TRANSITIONS_FORCEDISABLED, &value as *const _ as *const c_void, 4).is_ok() }
+}
+
+/// Whether a window's program is answering. Changing the style of one that is not would hold us up
+/// until it does, and many are busy while they start.
+pub fn answers(h: HWND) -> bool {
+    unsafe { SendMessageTimeoutW(h, WM_NULL, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 100, None).0 != 0 }
 }
 
 /// The process a window belongs to, or 0 if there is no such window.

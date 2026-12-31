@@ -13,8 +13,10 @@ use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 /// First and last event of each range to be told of.
-const WATCHED: [(u32, u32); 7] = [
+const WATCHED: [(u32, u32); 8] = [
     (EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND),
+    // A window takes hold of the mouse when it is clicked, as Fenn's bar does.
+    (EVENT_SYSTEM_CAPTURESTART, EVENT_SYSTEM_CAPTURESTART),
     (EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZEEND),
     (EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND),
     (EVENT_OBJECT_DESTROY, EVENT_OBJECT_DESTROY),
