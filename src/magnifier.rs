@@ -19,6 +19,7 @@ use serde_json::json;
 use windows::Win32::Foundation::*;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::Result;
 
@@ -35,6 +36,12 @@ use crate::window;
 const HEADROOM: f32 = 60.0;
 /// How long the icons take to swell when the pointer comes, as a time constant in seconds.
 const SWELL: f32 = 0.055;
+/// The same for shrinking out of the way of a drag.
+const CLEAR: f32 = 0.015;
+/// How far the pointer moves with the button down before that is a drag, in points.
+const DRAG: f32 = 4.0;
+/// How long Fenn's icons take to settle after one.
+const SETTLE: Duration = Duration::from_millis(300);
 /// How quickly an icon follows its original on the bar, likewise.
 const FOLLOW: f32 = 0.05;
 /// How often the bar underneath is read, for badges and Fenn's own highlights.
@@ -127,6 +134,32 @@ struct Shown {
     face: Option<Rc<Picture>>,
 }
 
+/// Tells when something is dragged along the bar. Fenn then moves its icons itself, which must not
+/// be painted over.
+#[derive(Default)]
+struct Drag {
+    /// Where the button went down.
+    from: Option<POINT>,
+    dragging: bool,
+    dropped: Option<Instant>,
+}
+
+impl Drag {
+    /// Whether to keep out of the way, with the button `held` or not and the pointer now at `p`.
+    fn follow(&mut self, held: bool, p: POINT, scale: f32, now: Instant) -> bool {
+        if held {
+            let from = *self.from.get_or_insert(p);
+            self.dragging |= (p.x - from.x).abs().max((p.y - from.y).abs()) as f32 > DRAG * scale;
+        } else {
+            if self.dragging {
+                self.dropped = Some(now);
+            }
+            (self.from, self.dragging) = (None, false);
+        }
+        self.dragging || self.dropped.is_some_and(|dropped| now - dropped < SETTLE)
+    }
+}
+
 struct Thread {
     looks: Receiver<Option<Magnify>>,
     look: Option<Magnify>,
@@ -144,6 +177,7 @@ struct Thread {
     /// How far the icons have swollen, 0 to 1, and the point on screen they swell around.
     amount: f32,
     pointer: f32,
+    drag: Drag,
     /// When the last frame was drawn.
     drawn: Instant,
 }
@@ -173,6 +207,7 @@ impl Thread {
             faces: Vec::new(),
             amount: 0.0,
             pointer: 0.0,
+            drag: Drag::default(),
             drawn: now,
         })
     }
@@ -219,20 +254,23 @@ impl Thread {
 
     /// Moves everything on by one frame, if there is anything to move.
     fn step(&mut self) -> Result<()> {
-        let mut changed = false;
-        while let Ok(answer) = self.reader.answers.try_recv() {
-            self.waiting = false;
-            changed |= self.take(answer)?;
-        }
         let mut pointer = POINT::default();
         unsafe {
             let _ = GetCursorPos(&mut pointer);
         }
         let (monitor, _, scale) = window::monitor(at(pointer));
+        let held = unsafe { GetAsyncKeyState(VK_LBUTTON.0 as i32) } < 0;
+        let dragging = self.drag.follow(held, pointer, scale, Instant::now());
+        let mut changed = false;
+        while let Ok(answer) = self.reader.answers.try_recv() {
+            self.waiting = false;
+            // Icons on the move are not worth knowing.
+            changed |= !dragging && self.take(answer)?;
+        }
         let over = bar::low_enough(pointer, monitor, scale).then(|| bar::under_pointer(pointer)).flatten();
         let wanted = self.look.filter(|_| window::animations_wanted());
         if self.amount == 0.0 {
-            if wanted.is_none() || over.is_none() {
+            if wanted.is_none() || over.is_none() || dragging {
                 return Ok(());
             }
             self.pointer = pointer.x as f32;
@@ -246,15 +284,16 @@ impl Thread {
             }
             self.icons.iter_mut().for_each(|icon| icon.seat = icon.seen.x);
             self.drawn = Instant::now();
-        } else if self.asked.elapsed() >= READ {
+        } else if self.asked.elapsed() >= READ && !dragging {
             self.ask(monitor, scale);
         }
 
         let time = self.drawn.elapsed().as_secs_f32().min(0.05);
         self.drawn = Instant::now();
-        let near = over.is_some() && wanted.is_some_and(|w| self.near(pointer, w.buttons));
+        let near = !dragging && over.is_some() && wanted.is_some_and(|w| self.near(pointer, w.buttons));
         let before = (self.amount, self.pointer);
-        self.amount = towards(self.amount, if near { 1.0 } else { 0.0 }, time, SWELL, 0.002);
+        self.amount =
+            towards(self.amount, if near { 1.0 } else { 0.0 }, time, if dragging { CLEAR } else { SWELL }, 0.002);
         let Some(look) = self.look.filter(|_| self.amount > 0.0) else { return self.rest() };
         if near {
             self.pointer = towards(self.pointer, pointer.x as f32, time, look.look.glide / 1000.0, 0.1);
@@ -448,6 +487,16 @@ unsafe extern "system" fn pointer_moved(_: HWINEVENTHOOK, _: u32, _: HWND, objec
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_drag_is_told_from_a_click_and_lasts_until_the_icons_settle() {
+        let (mut drag, start) = (Drag::default(), Instant::now());
+        let mut at = |held, x, ms| drag.follow(held, POINT { x, y: 9 }, 1.0, start + Duration::from_millis(ms));
+        assert!(!at(true, 100, 0) && !at(true, 103, 50) && !at(false, 103, 100), "a click");
+        assert!(!at(false, 150, 150) && !at(true, 150, 200));
+        assert!(at(true, 160, 250) && at(true, 150, 300), "a drag, also when it comes back");
+        assert!(at(false, 150, 400) && at(false, 150, 600) && !at(false, 150, 701));
+    }
 
     #[test]
     fn movement_arrives_and_does_not_depend_on_the_frame_rate() {
