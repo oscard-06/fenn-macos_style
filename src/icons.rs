@@ -68,8 +68,9 @@ impl Finder {
         places
     }
 
-    /// The pictures Fenn may be drawing for a window: the icon chosen in Fenn's settings, or else
-    /// the app's own. Never both, as its own could be taken for another icon on the bar.
+    /// The pictures Fenn may be drawing for a window, likeliest first: the icon chosen in Fenn's
+    /// settings, or else the app's own. Both only if it is not certain that the choice is for this
+    /// program, as its own could be taken for another icon on the bar.
     /// Worth calling ahead, as the first time takes tens of milliseconds.
     pub fn load(&mut self, h: HWND, program: &Path) -> &[Icon] {
         if self.known.insert(program.to_owned()) {
@@ -83,12 +84,14 @@ impl Finder {
         let config = config();
         let chosen = chosen_icon(&config, &keys);
         self.loaded.entry(format!("{keys:?}{chosen:?}")).or_insert_with(|| {
-            if let Some(icon) = chosen.and_then(|name| fenn_icon(&name)) {
-                return vec![icon];
+            let certain = chosen.as_ref().is_some_and(|c| c.certain);
+            let chosen = chosen.and_then(|c| fenn_icon(&c.name));
+            if certain && chosen.is_some() {
+                return Vec::from_iter(chosen);
             }
             let pins = pinned(&config).into_iter().filter(|(key, _)| keys.iter().any(|k| same_program(k, key)));
             let sources = id.iter().map(|id| in_apps_folder(id)).chain([path]).chain(pins.map(|(_, target)| target));
-            sources.filter_map(|source| shell_icon(&source, PLAIN)).collect()
+            chosen.into_iter().chain(sources.filter_map(|source| shell_icon(&source, PLAIN))).collect()
         })
     }
 }
@@ -196,10 +199,13 @@ fn load_new(loaded: &mut HashMap<String, Arc<App>>, scale: f32) -> bool {
     let before = loaded.len();
     for (keys, source) in wanted {
         let chosen = chosen_icon(&config, &keys);
-        if let Entry::Vacant(place) = loaded.entry(format!("{source}|{chosen:?}"))
-            && let Some(icon) = chosen.and_then(|name| fenn_icon(&name)).or_else(|| shell_icon(&source, LARGE))
-        {
-            place.insert(Arc::new(App::new(&icon, scale)));
+        let own = chosen.as_ref().is_some_and(|c| !c.certain).then_some(None);
+        for name in [chosen.map(|c| c.name)].into_iter().chain(own) {
+            if let Entry::Vacant(place) = loaded.entry(format!("{source}|{name:?}"))
+                && let Some(icon) = name.and_then(|name| fenn_icon(&name)).or_else(|| shell_icon(&source, LARGE))
+            {
+                place.insert(Arc::new(App::new(&icon, scale)));
+            }
         }
     }
     loaded.len() > before
@@ -250,17 +256,27 @@ fn pinned(config: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+/// An icon chosen in Fenn's settings.
+#[derive(Clone, Debug, PartialEq)]
+struct Chosen {
+    name: String,
+    /// Whether it was chosen for this very program, not one like it in another folder.
+    certain: bool,
+}
+
 /// The icon Fenn's settings give an app (`[taskbar.icons]`, by app ID or program path).
-fn chosen_icon(config: &str, keys: &[String]) -> Option<String> {
+fn chosen_icon(config: &str, keys: &[String]) -> Option<Chosen> {
     let icons = || {
         let lines = config.lines().map(str::trim).skip_while(|l| *l != "[taskbar.icons]").skip(1);
         let lines = lines.take_while(|l| !l.starts_with('[')).filter_map(|l| l.rsplit_once('='));
         lines.map(|(key, value)| (bare(key), bare(value)))
     };
     let exact = icons().find(|(key, _)| keys.iter().any(|k| k.eq_ignore_ascii_case(key)));
-    // Programs that update themselves move to another folder; Fenn's settings may name an old one.
+    let certain = exact.is_some();
+    // Programs that update themselves move to another folder; Fenn's settings may name an old one,
+    // or a launcher that has an icon of its own.
     let found = exact.or_else(|| icons().find(|(key, _)| keys.iter().any(|k| same_program(k, key))));
-    found.map(|(_, value)| value)
+    found.map(|(_, name)| Chosen { name, certain })
 }
 
 /// All that Fenn's settings may call an app: its window's ID, its program, and the IDs that the
@@ -424,18 +440,18 @@ mod tests {
     #[test]
     fn chosen_icon_is_found_by_app_id_or_path() {
         let config = "[taskbar]\nenabled = true\n\n[taskbar.icons]\n'c:\\apps\\code.exe' = \"code\"\n\"claude!Claude\" = \"claude-ai\"\n\n[other]\nenabled = \"no\"\n";
-        let find = |k: &str| chosen_icon(config, &[k.to_string()]);
-        assert_eq!(find("Claude!claude").as_deref(), Some("claude-ai"));
-        assert_eq!(find("C:\\Apps\\Code.exe").as_deref(), Some("code"));
+        let find = |k: &str| chosen_icon(config, &[k.to_string()]).map(|c| (c.name, c.certain));
+        assert_eq!(find("Claude!claude"), Some(("claude-ai".to_string(), true)));
+        assert_eq!(find("C:\\Apps\\Code.exe"), Some(("code".to_string(), true)));
         assert_eq!(find("enabled"), None);
     }
 
     #[test]
     fn a_program_is_the_same_in_every_version() {
         let figma = "[taskbar.icons]\n'c:\\local\\figma\\app-126.12.8\\figma.exe' = \"figma\"\n";
-        let find = |k: &str| chosen_icon(figma, &[k.to_string()]);
-        assert_eq!(find("C:\\Local\\Figma\\app-126.13.7\\Figma.exe").as_deref(), Some("figma"));
-        assert_eq!(find("C:\\Local\\Figma\\Figma.exe").as_deref(), Some("figma"));
+        let find = |k: &str| chosen_icon(figma, &[k.to_string()]).map(|c| (c.name, c.certain));
+        assert_eq!(find("C:\\Local\\Figma\\app-126.13.7\\Figma.exe"), Some(("figma".to_string(), false)));
+        assert_eq!(find("C:\\Local\\Figma\\Figma.exe"), Some(("figma".to_string(), false)));
         assert_eq!(find("C:\\Local\\Other\\Figma.exe"), None);
         assert_eq!(find("C:\\Local\\Figma\\app-126.13.7\\Update.exe"), None);
         assert!(same_program("C:\\Local\\Discord\\phoenix-2.0.102170\\Discord.exe", "c:\\local\\discord\\discord.exe"));

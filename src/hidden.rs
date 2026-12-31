@@ -7,7 +7,8 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::{fs, io};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::{fs, io, thread};
 
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
@@ -52,10 +53,17 @@ struct Entry {
     layer: Option<Layer>,
 }
 
+/// How long to wait for the program of a window that is to be hidden or shown, in milliseconds.
+const ANSWER: u32 = 100;
+/// The same for one that is starting.
+const START: u32 = 5000;
+
 /// The windows hidden at the moment.
 pub struct Hidden {
     file: PathBuf,
     windows: HashMap<isize, Entry>,
+    /// For those that `hide_soon` was asked to hide: whether that is still wanted.
+    soon: HashMap<isize, Arc<Mutex<bool>>>,
 }
 
 impl Hidden {
@@ -65,7 +73,7 @@ impl Hidden {
         let _ = fs::create_dir_all(&folder);
         let file = folder.join("hidden-windows.txt");
         let windows = parse(&fs::read_to_string(&file).unwrap_or_default());
-        let mut hidden = Hidden { file, windows };
+        let mut hidden = Hidden { file, windows, soon: HashMap::new() };
         hidden.show_all();
         hidden
     }
@@ -83,7 +91,7 @@ impl Hidden {
         let extra = extended_style(w);
         let layered = extra & WS_EX_LAYERED.0 != 0;
         let layer = Layer::of(w);
-        if layered && layer.is_none() || !layered && !answers(w) {
+        if layered && layer.is_none() || !layered && !answers(w, ANSWER) {
             return false;
         }
         self.windows.insert(h, Entry { pid: pid_of(w), layer: layer.filter(|_| layered) });
@@ -102,7 +110,45 @@ impl Hidden {
         done
     }
 
+    /// Hides a window whose program is still starting, as soon as that answers. False if it cannot
+    /// be done safely.
+    pub fn hide_soon(&mut self, h: isize) -> bool {
+        let w = hwnd(h);
+        if self.contains(h) || extended_style(w) & WS_EX_LAYERED.0 != 0 {
+            return self.hide(h);
+        }
+        self.windows.insert(h, Entry { pid: pid_of(w), layer: None });
+        if self.save().is_err() {
+            self.windows.remove(&h);
+            return false;
+        }
+        let wanted = Arc::new(Mutex::new(true));
+        self.soon.insert(h, wanted.clone());
+        thread::spawn(move || {
+            let w = hwnd(h);
+            if !answers(w, START) {
+                return;
+            }
+            let wanted = wanted.lock().unwrap_or_else(PoisonError::into_inner);
+            let extra = extended_style(w);
+            // The app may have begun to use transparency itself; then it is left alone.
+            if *wanted && extra & WS_EX_LAYERED.0 == 0 {
+                set_extended_style(w, extra | WS_EX_LAYERED.0);
+                Layer { key: 0, alpha: 0, flags: LWA_ALPHA.0 }.apply(w);
+            }
+        });
+        true
+    }
+
+    /// Makes sure that no thread hides the window from now on.
+    fn not_soon(&mut self, h: isize) {
+        if let Some(wanted) = self.soon.remove(&h) {
+            *wanted.lock().unwrap_or_else(PoisonError::into_inner) = false;
+        }
+    }
+
     pub fn show(&mut self, h: isize) {
+        self.not_soon(h);
         if let Some(entry) = self.windows.remove(&h) {
             put_back(h, entry);
             // Failing leaves a stale line, which the next start finds nothing to do for.
@@ -111,7 +157,8 @@ impl Hidden {
     }
 
     pub fn show_all(&mut self) {
-        for (h, entry) in self.windows.drain() {
+        for (h, entry) in std::mem::take(&mut self.windows) {
+            self.not_soon(h);
             put_back(h, entry);
         }
         let _ = self.save();
@@ -142,7 +189,7 @@ fn put_back(h: isize, entry: Entry) {
         return;
     }
     Layer { key: 0, alpha: 255, flags: LWA_ALPHA.0 }.apply(w);
-    if !answers(w) {
+    if !answers(w, ANSWER) {
         return; // it can be seen, and an opaque layer does no harm
     }
     set_extended_style(w, extended_style(w) & !WS_EX_LAYERED.0);
@@ -194,5 +241,33 @@ mod tests {
         let read = parse("12 34\nrubbish\n56\n1 2 3\n78 90\n-5 x\n1 2 3 256 2");
         let plain = |pid| Entry { pid, layer: None };
         assert_eq!(read, HashMap::from([(12, plain(34)), (78, plain(90))]));
+    }
+
+    #[test]
+    fn a_window_shown_before_its_program_answers_stays_visible() {
+        use windows::core::w;
+        let folder = std::env::temp_dir().join(format!("macos-style-test-{}", std::process::id()));
+        let mut hidden = Hidden::open(folder.clone());
+        let make = || unsafe {
+            CreateWindowExW(Default::default(), w!("STATIC"), None, WS_POPUP, 0, 0, 9, 9, None, None, None, None)
+                .unwrap()
+        };
+        // Its thread, this one, answers only here.
+        let answer = || {
+            for _ in 0..30 {
+                let mut message = MSG::default();
+                unsafe {
+                    let _ = PeekMessageW(&mut message, None, 0, 0, PM_NOREMOVE);
+                }
+                thread::sleep(std::time::Duration::from_millis(5));
+            }
+        };
+        let (kept, let_go) = (make(), make());
+        assert!(hidden.hide_soon(kept.0 as isize) && hidden.hide_soon(let_go.0 as isize));
+        hidden.show(let_go.0 as isize);
+        answer();
+        assert_eq!(Layer::of(kept).map(|layer| layer.alpha), Some(0));
+        assert_eq!(extended_style(let_go) & WS_EX_LAYERED.0, 0);
+        let _ = fs::remove_dir_all(folder);
     }
 }

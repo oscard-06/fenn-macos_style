@@ -9,7 +9,7 @@
 //!    is shown again just before the picture goes.
 //!
 //! One that opens after a click on its icon goes through step 3 as well: it is hidden as soon as
-//! it appears, and pours out once there is something to see in it.
+//! it is made, before Windows shows it, and pours out once there is something to see in it.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -43,8 +43,6 @@ const SLOT: f32 = 36.0;
 const LAUNCH: Duration = Duration::from_secs(10);
 /// How long a window that opens may take to show something, before it pours out as it is.
 const PATIENCE: Duration = Duration::from_millis(400);
-/// The same for a window that is not even on the screen yet.
-const CLOAKED: Duration = Duration::from_secs(2);
 /// Milliseconds between frames of the preview in the notch.
 const PREVIEW: u32 = 33;
 
@@ -56,6 +54,17 @@ struct Click {
     bar: RECT,
     scale: f32,
     shot: Pixels,
+    /// New windows that turned out to be of other apps.
+    others: Vec<isize>,
+}
+
+/// A window opened from the bar that is still hidden.
+#[derive(Clone, Copy)]
+struct Opening {
+    /// Whether it would be on the screen by now, had we not hidden it.
+    shown: bool,
+    /// When it was made, or shown.
+    since: Instant,
 }
 
 pub struct App {
@@ -81,8 +90,9 @@ pub struct App {
     places: HashMap<PathBuf, POINT>,
     /// The last click on the bar, if no window has come of it yet.
     click: Option<Click>,
-    /// Windows opened from the bar that are still hidden, and since when.
-    opening: HashMap<isize, Instant>,
+    opening: HashMap<isize, Opening>,
+    /// Windows that existed out of sight when the bar was clicked, which it may bring out.
+    waiting: Vec<isize>,
 }
 
 impl App {
@@ -104,6 +114,7 @@ impl App {
             places: HashMap::new(),
             click: None,
             opening: HashMap::new(),
+            waiting: Vec::new(),
         })
     }
 
@@ -159,6 +170,7 @@ impl App {
         self.pictures.clear();
         self.frames.clear();
         self.opening.clear();
+        self.end_click();
         for h in self.ours.drain(..) {
             window::set_quiet(hwnd(h), false);
         }
@@ -250,11 +262,16 @@ impl App {
     // ---- Windows ----
 
     fn event(&mut self, event: u32, h: isize) -> Result<()> {
+        if self.click.as_ref().is_some_and(|click| click.at.elapsed() >= LAUNCH) {
+            self.end_click();
+        }
         match event {
             EVENT_SYSTEM_MINIMIZESTART => self.minimised(h)?,
             EVENT_SYSTEM_CAPTURESTART => {
                 if bar::is_bar(hwnd(h)) {
+                    self.end_click();
                     self.click = self.clicked();
+                    self.ready_waiting();
                 }
             }
             EVENT_OBJECT_DESTROY => self.forget(h),
@@ -263,11 +280,15 @@ impl App {
             _ => {
                 self.maybe_restored(h)?;
                 // Before anything that takes time, or it would be seen.
-                let opened = (self.may_be_launched(h) && self.hidden.hide(h)).then(Instant::now);
+                let new = self.may_be_launched(h) && self.hidden.hide_soon(h);
+                if new {
+                    // Windows' own animation shows even a window that is transparent.
+                    window::set_quiet(hwnd(h), true);
+                }
                 self.adopt(h)?;
                 self.prepare(h, event);
-                if let Some(since) = opened {
-                    self.opened(h, since);
+                if new {
+                    self.opened(h);
                 }
             }
         }
@@ -334,48 +355,92 @@ impl App {
         let (monitor, _, scale) = window::monitor(RECT { left: p.x, top: p.y, right: p.x + 1, bottom: p.y + 1 });
         let bar = bar::bar(monitor, scale)?.rect;
         let x = self.magnifier.places.clicked(p.x as f32, scale).unwrap_or(p.x as f32);
-        Some(Click { at: Instant::now(), x, bar, scale, shot: pixels::screenshot(bar)? })
+        Some(Click { at: Instant::now(), x, bar, scale, shot: pixels::screenshot(bar)?, others: Vec::new() })
+    }
+
+    /// Readies the windows that a click may bring out: some apps make theirs well ahead, or only
+    /// put it out of sight when it is closed.
+    fn ready_waiting(&mut self) {
+        if self.click.is_none() || !self.settings.on || !self.settings.launch {
+            return;
+        }
+        for w in window::windows() {
+            let h = w.0 as isize;
+            if !window::has_style(w, WS_VISIBLE) && !self.opening.contains_key(&h) && window::may_become_app(w) {
+                self.forget(h); // it counts as new when it comes back
+                window::set_quiet(w, true);
+                self.waiting.push(h);
+            }
+        }
+    }
+
+    /// Stops expecting windows from the last click on the bar.
+    fn end_click(&mut self) {
+        self.click = None;
+        for h in std::mem::take(&mut self.waiting) {
+            if !self.ours.contains(&h) && !self.opening.contains_key(&h) {
+                window::set_quiet(hwnd(h), false);
+            }
+        }
     }
 
     /// Whether this is a new window that a click on the bar may have opened.
     fn may_be_launched(&self, h: isize) -> bool {
-        self.click.as_ref().is_some_and(|click| click.at.elapsed() < LAUNCH)
+        self.click.as_ref().is_some_and(|click| click.at.elapsed() < LAUNCH && !click.others.contains(&h))
             && self.settings.on
             && self.settings.launch
             && !self.ours.contains(&h)
-            && window::will_be_app(hwnd(h))
+            && !self.opening.contains_key(&h)
+            && window::may_become_app(hwnd(h))
             && !window::minimised(hwnd(h))
     }
 
     /// Keeps a new window, already hidden, for `open_ready` if it was its icon that was clicked.
-    fn opened(&mut self, h: isize, since: Instant) {
-        let from_icon = self.click.as_ref().is_some_and(|&Click { x, bar, scale, ref shot, .. }| {
+    fn opened(&mut self, h: isize) {
+        let Some(&mut Click { x, bar, scale, ref shot, ref mut others, .. }) = self.click.as_mut() else { return };
+        let from_icon = {
             let program = window::program(hwnd(h)).unwrap_or_default();
             let icons = self.finder.find_in(shot, hwnd(h), &program, bar, scale);
             icons.iter().any(|icon| (icon.x as f32 - x).abs() <= SLOT / 2.0 * scale)
-        });
+        };
         if from_icon {
-            self.click = None;
-            self.opening.insert(h, since);
+            self.opening.insert(h, Opening { shown: false, since: Instant::now() });
         } else {
-            self.reveal(h);
+            others.push(h);
+            self.leave(h);
+        }
+    }
+
+    /// Lets a new window open as it would without us.
+    fn leave(&mut self, h: isize) {
+        self.reveal(h);
+        if !self.ours.contains(&h) {
+            window::set_quiet(hwnd(h), false);
         }
     }
 
     /// Lets windows that have opened pour out, once there is something to see in them.
     fn open_ready(&mut self) -> Result<()> {
-        for (h, since) in self.opening.clone() {
-            // Some apps keep their new window off the screen until it is ready.
-            let shown = window::is_app(hwnd(h)) && self.ours.contains(&h);
-            let frame = window::frame(hwnd(h)).filter(|_| shown);
+        for (h, mut state) in self.opening.clone() {
+            // Many apps keep their new window off the screen until it is ready.
+            if !state.shown && window::on_screen(hwnd(h)) {
+                if !window::is_app(hwnd(h)) {
+                    self.opening.remove(&h);
+                    self.leave(h);
+                    continue;
+                }
+                state = Opening { shown: true, since: Instant::now() };
+                self.opening.insert(h, state);
+            }
+            let frame = window::frame(hwnd(h)).filter(|_| state.shown && self.ours.contains(&h));
             let pixels = frame.and_then(|frame| {
                 if !self.mirrors.ready(h, frame) {
                     self.mirrors.prepare(h);
                 }
                 self.mirrors.copy(h, None)
             });
-            let patience = if shown { PATIENCE } else { CLOAKED };
-            if since.elapsed() < patience && pixels.as_ref().is_none_or(Pixels::blank) {
+            let patience = if state.shown { PATIENCE } else { LAUNCH };
+            if state.since.elapsed() < patience && pixels.as_ref().is_none_or(Pixels::blank) {
                 continue;
             }
             self.opening.remove(&h);
@@ -383,7 +448,7 @@ impl App {
                 self.pictures.insert(h, self.overlay.picture(&pixels)?);
                 self.maybe_restored(h)?;
             } else {
-                self.reveal(h);
+                self.leave(h);
             }
         }
         Ok(())
@@ -428,13 +493,15 @@ impl App {
 
     /// Drops everything about a window that has closed.
     fn forget(&mut self, h: isize) {
+        if self.opening.remove(&h).is_some() {
+            self.reveal(h);
+        }
         if let Some(i) = self.ours.iter().position(|&o| o == h) {
             self.ours.remove(i);
             self.reveal(h);
             self.overlay.cancel(h);
             self.mirrors.remove(h);
             self.frames.remove(&h);
-            self.opening.remove(&h);
         }
     }
 
@@ -462,7 +529,7 @@ impl App {
         };
         self.pictures.insert(h, picture.clone());
         self.aim(h, &mut route);
-        self.click = None; // it was for this window
+        self.end_click(); // it was for this window
         let look = self.settings.look;
         // As on a Mac, holding Shift plays the effect in slow motion.
         let slow = if held_down(VK_SHIFT) { look.slow } else { 1.0 };
@@ -503,17 +570,20 @@ impl App {
 
     /// Which of an app's icons, left to right, belongs to its window `h`: the one just clicked,
     /// else the one in the same place in the row as the window among the app's own, as Fenn adds
-    /// new ones at the end.
+    /// new ones at the end. Icons left over are pinned ones, which come first.
     fn own_icon(&self, h: isize, program: &Path, icons: &[POINT], clicked: Option<POINT>, scale: f32) -> Option<POINT> {
-        let near = |icon: &&POINT| clicked.is_some_and(|c| (c.x - icon.x).abs() as f32 <= SLOT / 2.0 * scale);
+        // An icon added for an app that opens pushes the clicked one aside by half its place.
+        let limit = if self.click.is_some() { SLOT } else { SLOT / 2.0 } * scale;
+        let away = |icon: &POINT| clicked.map_or(i32::MAX, |c| (c.x - icon.x).abs());
         if let [_, _, ..] = icons
-            && let Some(icon) = icons.iter().find(near)
+            && let Some(icon) = icons.iter().min_by_key(|icon| away(icon)).filter(|icon| away(icon) as f32 <= limit)
         {
             return Some(*icon);
         }
-        let same = |&&o: &&isize| icons.len() > 1 && window::program(hwnd(o)).is_some_and(|p| p == program);
-        let place = self.ours.iter().filter(same).position(|&o| o == h).unwrap_or(0);
-        icons.get(place).or(icons.last()).copied()
+        let same = |o: isize| window::is_app(hwnd(o)) && window::program(hwnd(o)).is_some_and(|p| p == program);
+        let windows: Vec<isize> = self.ours.iter().copied().filter(|&o| icons.len() > 1 && same(o)).collect();
+        let place = windows.iter().position(|&o| o == h).unwrap_or(0);
+        icons.get(place + icons.len().saturating_sub(windows.len())).or(icons.last()).copied()
     }
 }
 

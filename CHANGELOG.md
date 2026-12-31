@@ -2,6 +2,19 @@
 
 What is new in each version of macOS Style, newest first. Dates are year-month-day.
 
+## [1.1.1] - 2026-12-31
+
+### Fixed
+
+- **Apps no longer flash up before their opening animation.** Windows' own animation could show the
+  window for about 0.2 seconds first, as it did with Terminal. New windows are now hidden before
+  Windows shows them.
+- **Apps that keep running after you close their window** pour out as well when you open them again
+  from the taskbar.
+- **Windows of apps like Gemini and Figma go to the right icon.** Such an app has a pinned icon and
+  a second one for its open window. Windows now go to the second, and no longer to the middle of the
+  taskbar if the app's launcher was given another icon in Fenn.
+
 ## [1.1.0] - 2026-12-31
 
 ### Added
@@ -48,6 +61,7 @@ The first release.
 - **Presets:** six to start from, and room for 24 of your own.
 - **A page in the notch** where all of it can be changed, with a live preview.
 
+[1.1.1]: https://github.com/oscard-06/fenn-macos_style/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/oscard-06/fenn-macos_style/compare/v1.0.2...v1.1.0
 [1.0.2]: https://github.com/oscard-06/fenn-macos_style/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/oscard-06/fenn-macos_style/compare/v1.0.0...v1.0.1

@@ -67,29 +67,40 @@ pub fn monitor(r: RECT) -> (RECT, RECT, f32) {
 
 /// An ordinary app window: on screen (or minimised), nobody else's, able to be minimised.
 pub fn is_app(h: HWND) -> bool {
+    on_screen(h) && has_style(h, WS_MINIMIZEBOX) && is_free(h)
+}
+
+/// Whether a window is an app's, or may be once it is shown: many get their buttons later.
+pub fn may_become_app(h: HWND) -> bool {
+    (has_style(h, WS_MINIMIZEBOX) || !has_style(h, WS_VISIBLE) && has_style(h, WS_THICKFRAME)) && is_free(h)
+}
+
+/// Whether it is shown (or minimised), and not kept off the screen until it is ready.
+pub fn on_screen(h: HWND) -> bool {
     let mut cloaked = 0u32;
     unsafe {
         let _ = DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut _ as *mut c_void, 4);
+        cloaked == 0 && IsWindowVisible(h).as_bool()
     }
-    cloaked == 0 && will_be_app(h)
 }
 
-/// The same, though it may still be cloaked: shown, but kept off the screen until it is ready.
-pub fn will_be_app(h: HWND) -> bool {
+/// Neither part of another window, nor a tool that belongs to one.
+fn is_free(h: HWND) -> bool {
     unsafe {
-        let style = GetWindowLongPtrW(h, GWL_STYLE) as u32;
         let extra = GetWindowLongPtrW(h, GWL_EXSTYLE) as u32;
-        IsWindowVisible(h).as_bool()
-            && GetAncestor(h, GA_ROOT) == h
+        GetAncestor(h, GA_ROOT) == h
             && GetWindow(h, GW_OWNER).is_err()
             && extra & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) == 0
-            && style & WS_MINIMIZEBOX.0 != 0
     }
+}
+
+pub fn has_style(h: HWND, style: WINDOW_STYLE) -> bool {
+    unsafe { GetWindowLongPtrW(h, GWL_STYLE) as u32 & style.0 == style.0 }
 }
 
 /// Whether it has a title bar, which a fullscreen game or video has not.
 pub fn has_caption(h: HWND) -> bool {
-    unsafe { GetWindowLongPtrW(h, GWL_STYLE) as u32 & WS_CAPTION.0 == WS_CAPTION.0 }
+    has_style(h, WS_CAPTION)
 }
 
 pub fn covers(r: RECT, monitor: RECT) -> bool {
@@ -123,10 +134,10 @@ pub fn set_quiet(h: HWND, quiet: bool) -> bool {
     unsafe { DwmSetWindowAttribute(h, DWMWA_TRANSITIONS_FORCEDISABLED, &value as *const _ as *const c_void, 4).is_ok() }
 }
 
-/// Whether a window's program is answering. Changing the style of one that is not would hold us up
-/// until it does, and many are busy while they start.
-pub fn answers(h: HWND) -> bool {
-    unsafe { SendMessageTimeoutW(h, WM_NULL, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 100, None).0 != 0 }
+/// Whether a window's program answers within so many milliseconds. Changing the style of one that
+/// does not would hold us up until it does, and many are busy while they start.
+pub fn answers(h: HWND, within: u32) -> bool {
+    unsafe { SendMessageTimeoutW(h, WM_NULL, WPARAM(0), LPARAM(0), SMTO_NORMAL, within, None).0 != 0 }
 }
 
 /// The process a window belongs to, or 0 if there is no such window.

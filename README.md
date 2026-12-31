@@ -107,7 +107,7 @@ work. They stay in memory and are never saved, and it makes no network connectio
 - Keeps a minimised window fully transparent, so that it does not flash before it pours back
   out. The windows are listed in the plugin's data folder; a second small process shows them
   again if the plugin is killed, and so does the next start.
-- Hides an app's new window as it appears after you click the app's icon on the taskbar, until
+- Hides an app's new window as it is made after you click the app's icon on the taskbar, until
   there is something to see in it, for at most 0.4 seconds once it is on screen. Any other new
   window that appears in the 10 seconds after a click is hidden for a moment too, while the
   plugin checks whose it is.

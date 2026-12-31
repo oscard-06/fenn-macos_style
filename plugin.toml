@@ -7,4 +7,4 @@ run         = ["bin/macos-style.exe"]  # built by build.ps1
 mode        = "live"
 description = "The macOS genie effect for windows, and Dock-style magnification for Fenn's taskbar icons. Fully adjustable, with presets."
 author      = "Oscar"
-version     = "1.1.0"
+version     = "1.1.1"
